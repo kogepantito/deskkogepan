@@ -121,35 +121,96 @@
     <!-- Compact Settings Popover -->
     <div id="settings-modal" class="settings-modal interactive hidden" role="dialog" aria-label="設定">
       <div class="settings-header">
-        <span>⚙️ DeskKogepan 設定</span>
+        <span>⚙️ DeskKogepan 設定（支援香港連線）</span>
         <button id="btn-close-settings" class="qa-icon-btn">×</button>
       </div>
       <div class="settings-body">
-        <label class="field">
-          <span class="field-label">
-            Gemini API Key
-            <a id="link-get-key" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">免費申請 ↗</a>
-          </span>
-          <input id="set-apikey" type="password" placeholder="AIza... (留空可用離線試玩模式)" />
-        </label>
+        <!-- Provider Switch -->
+        <div class="provider-tabs" role="tablist">
+          <button type="button" id="tab-provider-gemini" class="provider-tab active" data-provider="gemini">
+            ✨ Gemini（原版 / 中轉 / Live 語音）
+          </button>
+          <button type="button" id="tab-provider-openai" class="provider-tab" data-provider="openai">
+            🇭🇰 香港免 VPN（OpenRouter / DeepSeek）
+          </button>
+        </div>
 
-        <div class="field-grid">
+        <!-- Gemini Section -->
+        <div id="section-gemini" class="provider-section">
           <label class="field">
-            <span class="field-label">文字查詢模型</span>
-            <select id="set-text-model">
-              <option value="gemini-3.8-flash">gemini-3.8-flash（推薦）</option>
-              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite（極速）</option>
-              <option value="gemini-4-hydrogen">gemini-4-hydrogen（免費層）</option>
-            </select>
+            <span class="field-label">
+              Gemini API Key
+              <a id="link-get-key" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">申請 Key ↗</a>
+            </span>
+            <input id="set-apikey" type="password" placeholder="AIza... (留空可用離線試玩)" />
           </label>
+
           <label class="field">
-            <span class="field-label">Gemini Live 模型</span>
-            <select id="set-live-model">
-              <option value="gemini-live-1">gemini-live-1（GA 推薦）</option>
-              <option value="gemini-4-live">gemini-4-live</option>
-            </select>
+            <span class="field-label">
+              自訂中轉網址 Base URL（香港免 VPN 推薦）
+              <span class="hint-badge">文字 + Live 語音通用</span>
+            </span>
+            <input id="set-gemini-base" type="text" placeholder="留空為官方；可填 https://xxx.workers.dev" />
+          </label>
+
+          <div class="field-grid">
+            <label class="field">
+              <span class="field-label">文字查詢模型</span>
+              <select id="set-text-model">
+                <option value="gemini-3.8-flash">gemini-3.8-flash（推薦）</option>
+                <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite（極速）</option>
+                <option value="gemini-4-hydrogen">gemini-4-hydrogen（免費層）</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">Gemini Live 模型</span>
+              <select id="set-live-model">
+                <option value="gemini-live-1">gemini-live-1（GA 推薦）</option>
+                <option value="gemini-4-live">gemini-4-live</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <!-- OpenAI-Compatible HK Direct Section -->
+        <div id="section-openai" class="provider-section hidden">
+          <div class="preset-row">
+            <span class="field-label">一鍵套用香港直連：</span>
+            <div class="preset-chips">
+              <button type="button" class="preset-chip" data-preset="openrouter">OpenRouter (Gemini)</button>
+              <button type="button" class="preset-chip" data-preset="deepseek">DeepSeek</button>
+              <button type="button" class="preset-chip" data-preset="groq">Groq 免費</button>
+              <button type="button" class="preset-chip" data-preset="ollama">Ollama 本機</button>
+            </div>
+          </div>
+
+          <label class="field">
+            <span class="field-label">
+              API Key（Ollama 本機可留空）
+              <a id="link-openrouter" href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">OpenRouter ↗</a>
+            </span>
+            <input id="set-openai-key" type="password" placeholder="sk-or-... / sk-... / gsk_..." />
+          </label>
+
+          <label class="field">
+            <span class="field-label">API Base URL</span>
+            <input id="set-openai-base" type="text" placeholder="https://openrouter.ai/api/v1" />
+          </label>
+
+          <label class="field">
+            <span class="field-label">模型名稱（可自由修改）</span>
+            <input id="set-openai-model" type="text" placeholder="google/gemini-2.5-flash" />
           </label>
         </div>
+
+        <!-- Local Proxy (applies to Electron REST & Live WebSocket) -->
+        <label class="field">
+          <span class="field-label">
+            本機代理 Proxy（選填，僅限此寵物走代理）
+            <span class="hint-badge">留空跟隨 Windows</span>
+          </span>
+          <input id="set-proxy" type="text" placeholder="例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:10808" />
+        </label>
 
         <div class="field-grid">
           <label class="field">
@@ -197,7 +258,7 @@
         </div>
 
         <div class="settings-tip">
-          快捷鍵 <code>Ctrl+Shift+K</code> 隨時叫出迷你輸入列；單擊公仔問問題，拖拉可移動位置，右鍵可選 10 個動作。
+          香港免 VPN 建議：用 <b>OpenRouter</b> 直接問 Gemini，或部署專案內免費 <code>cloudflare-worker/worker.js</code> 填到中轉網址，即可同時解鎖文字＋Gemini Live 語音！
         </div>
       </div>
       <div class="settings-footer">

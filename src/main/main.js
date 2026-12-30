@@ -18,9 +18,15 @@ const IS_DEV = process.argv.includes('--dev');
 const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json');
 
 const DEFAULT_SETTINGS = {
+  apiProvider: 'gemini', // 'gemini' | 'openai'
   apiKey: '',
+  geminiBaseUrl: '', // Optional custom relay e.g. https://your-worker.workers.dev
   textModel: 'gemini-3.8-flash',
   liveModel: 'gemini-live-1',
+  openaiBaseUrl: 'https://openrouter.ai/api/v1',
+  openaiApiKey: '',
+  openaiModel: 'google/gemini-2.5-flash',
+  proxyUrl: '', // Optional e.g. http://127.0.0.1:7890 or socks5://127.0.0.1:10808
   persona: 'kogepan', // 'kogepan' | 'assistant'
   voiceName: 'Puck',
   useGoogleSearch: true,
@@ -49,6 +55,22 @@ function loadSettings() {
   return settings;
 }
 
+async function applyProxySettings() {
+  try {
+    const raw = (settings.proxyUrl || '').trim();
+    if (!raw) {
+      await session.defaultSession.setProxy({ mode: 'system' });
+    } else {
+      await session.defaultSession.setProxy({
+        proxyRules: raw,
+        proxyBypassRules: '<local>',
+      });
+    }
+  } catch (err) {
+    console.warn('[DeskKogepan] Failed to apply proxy settings:', err.message);
+  }
+}
+
 function saveSettings(partial) {
   settings = { ...settings, ...partial };
   try {
@@ -58,6 +80,7 @@ function saveSettings(partial) {
     console.error('[DeskKogepan] Failed to save settings:', err);
   }
   applySystemSettings();
+  applyProxySettings();
   rebuildTrayMenu();
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('settings:updated', settings);
@@ -86,6 +109,9 @@ function getWorkArea() {
 }
 
 function createMainWindow() {
+  // Remove default Electron application menu completely so Windows never draws a frame/menubar
+  Menu.setApplicationMenu(null);
+
   const workArea = getWorkArea();
 
   mainWindow = new BrowserWindow({
@@ -93,9 +119,13 @@ function createMainWindow() {
     y: workArea.y,
     width: workArea.width,
     height: workArea.height,
+    title: '',
     transparent: true,
     frame: false,
+    thickFrame: false,
+    roundedCorners: false,
     hasShadow: false,
+    autoHideMenuBar: true,
     resizable: false,
     movable: false,
     minimizable: false,
@@ -104,7 +134,6 @@ function createMainWindow() {
     skipTaskbar: true,
     alwaysOnTop: Boolean(settings.alwaysOnTop),
     focusable: true,
-    backgroundColor: '#00000000',
     icon: path.join(__dirname, '../../assets/icons/icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -112,6 +141,13 @@ function createMainWindow() {
       nodeIntegration: false,
       backgroundThrottling: false,
     },
+  });
+
+  // Belt-and-suspenders suppression of any native Windows titlebar/menu chrome
+  mainWindow.removeMenu();
+  mainWindow.setMenuBarVisibility(false);
+  mainWindow.on('page-title-updated', (e) => {
+    e.preventDefault();
   });
 
   mainWindow.setAlwaysOnTop(Boolean(settings.alwaysOnTop), 'screen-saver');
@@ -262,7 +298,7 @@ function rebuildTrayMenu() {
       },
     },
     {
-      label: '⚙️ 設定（API Key / 模型 / 個性）',
+      label: '⚙️ 設定（API / 香港中轉 / 代理）',
       click: () => {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.show();
@@ -394,8 +430,9 @@ if (!gotTheLock) {
     }
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     loadSettings();
+    await applyProxySettings();
     setupPermissions();
     setupIPC();
     createMainWindow();

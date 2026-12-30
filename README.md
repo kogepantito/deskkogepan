@@ -73,10 +73,28 @@ npm run preview:web
 
 ---
 
-## 🔑 設定免費 Gemini API Key（解鎖真 AI 查詢 & Gemini Live 語音）
-1. 前往 [Google AI Studio API Key 頁面](https://aistudio.google.com/apikey) 免費建立一組 Gemini API Key。
-2. 點擊焦麵包叫出迷你輸入列，按右邊的 **⚙ 設定** 按鈕。
-3. 貼上你的 API Key 並按「儲存設定」即可！
-   - 文字查詢預設使用 `gemini-3.8-flash`（亦可切換 `gemini-3.5-flash-lite` / `gemini-4-hydrogen`）
-   - 語音對話預設使用 `gemini-live-1`（支援免費層與付費層）
-   - 未填 API Key 前亦可使用內置離線試玩模式體驗介面。
+## 🔑 設定 AI 連線（香港地區免 VPN 三大方案！）
+
+點擊焦麵包叫出迷你輸入列，按右邊 **⚙ 設定** 即可任選以下三種方式：
+
+### 方案 A：香港免 VPN 直連（最簡單 — OpenRouter / DeepSeek / Groq / Ollama）
+1. 喺設定頁切換去 **「🇭🇰 香港免 VPN（OpenRouter / DeepSeek）」** 分頁。
+2. 按一鍵套用：
+   - **OpenRouter (Gemini)**：去 [openrouter.ai/keys](https://openrouter.ai/keys) 申請 Key，**香港免 VPN 直接呼叫 Google Gemini 模型**（例如 `google/gemini-2.5-flash`）！
+   - **DeepSeek** / **Groq 免費**：直接貼 API Key 即可超高速兩行對答。
+   - **Ollama 本機模型**：唔使 API Key，完全免費離線運行！
+
+### 方案 B：免費 Cloudflare Worker 中轉（同時打通 Gemini 文字 + Gemini Live 即時語音！）
+1. 本專案附有 [`cloudflare-worker/worker.js`](cloudflare-worker/worker.js) 及 [`wrangler.jsonc`](cloudflare-worker/wrangler.jsonc)（已啟用 Smart Placement 同 WebSocket 轉發）。
+2. 於免費 Cloudflare 帳號部署：
+   ```bash
+   cd cloudflare-worker
+   npx wrangler login
+   npx wrangler deploy
+   ```
+3. 將部署後嘅 `https://deskkogepan-gemini-relay.你的名字.workers.dev` 貼入 DeskKogepan 設定頁 → **「自訂中轉網址 Base URL」**，再貼上 Gemini API Key，香港免 VPN 就可以同時用兩行查詢＋**Gemini Live 即時語音**！
+
+### 方案 C：僅限本程式走本機代理（Proxy）
+- 如果你 Windows 本身有開代理（例如 Clash / V2Ray），喺設定頁最底 **「本機代理 Proxy」** 填入例如 `http://127.0.0.1:7890` 或 `socks5://127.0.0.1:10808`，Electron 會自動只將焦麵包嘅文字查詢同 Gemini Live 語音經代理送出，唔使全機開 VPN。
+- 留空則自動跟隨 Windows 系統代理設定。
+

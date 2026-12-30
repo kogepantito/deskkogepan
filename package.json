@@ -1,7 +1,7 @@
 {
   "name": "deskkogepan",
-  "version": "1.0.0",
-  "description": "焦麵包 Windows 桌面電子寵物 — 10 個小動作自由移動，內置迷你兩行 Gemini 查詢與 Gemini Live 即時語音",
+  "version": "1.1.0",
+  "description": "焦麵包 Windows 桌面電子寵物 — 10 個小動作自由移動，內置迷你兩行 Gemini 查詢與 Gemini Live 即時語音（支援香港免 VPN 連線）",
   "main": "src/main/main.js",
   "author": "kogepantito",
   "license": "MIT",
@@ -14,8 +14,8 @@
     "build:win:nsis": "electron-builder --win nsis --publish never"
   },
   "devDependencies": {
-    "electron": "^35.0.0",
-    "electron-builder": "^26.0.12"
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "com.kogepantito.deskkogepan",

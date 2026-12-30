@@ -8,9 +8,15 @@
   const isElectron = Boolean(window.deskKogepan && window.deskKogepan.isElectron);
 
   const DEFAULT_SETTINGS = {
+    apiProvider: 'gemini',
     apiKey: '',
+    geminiBaseUrl: '',
     textModel: 'gemini-3.8-flash',
     liveModel: 'gemini-live-1',
+    openaiBaseUrl: 'https://openrouter.ai/api/v1',
+    openaiApiKey: '',
+    openaiModel: 'google/gemini-2.5-flash',
+    proxyUrl: '',
     persona: 'kogepan',
     voiceName: 'Puck',
     useGoogleSearch: true,
@@ -383,11 +389,65 @@
     ctxMenu.classList.add('hidden');
   }
 
+  const tabProviderGemini = document.getElementById('tab-provider-gemini');
+  const tabProviderOpenai = document.getElementById('tab-provider-openai');
+  const sectionGemini = document.getElementById('section-gemini');
+  const sectionOpenai = document.getElementById('section-openai');
+  const linkOpenrouter = document.getElementById('link-openrouter');
+  const presetChips = Array.from(document.querySelectorAll('.preset-chip'));
+
+  const OPENAI_PRESETS = {
+    openrouter: {
+      base: 'https://openrouter.ai/api/v1',
+      model: 'google/gemini-2.5-flash',
+    },
+    deepseek: {
+      base: 'https://api.deepseek.com/v1',
+      model: 'deepseek-chat',
+    },
+    groq: {
+      base: 'https://api.groq.com/openai/v1',
+      model: 'llama-3.3-70b-versatile',
+    },
+    ollama: {
+      base: 'http://127.0.0.1:11434/v1',
+      model: 'qwen2.5:7b',
+    },
+  };
+
+  let editingProvider = 'gemini';
+
+  function setProviderTab(provider) {
+    editingProvider = provider === 'openai' ? 'openai' : 'gemini';
+    tabProviderGemini.classList.toggle('active', editingProvider === 'gemini');
+    tabProviderOpenai.classList.toggle('active', editingProvider === 'openai');
+    sectionGemini.classList.toggle('hidden', editingProvider !== 'gemini');
+    sectionOpenai.classList.toggle('hidden', editingProvider !== 'openai');
+  }
+
+  tabProviderGemini.addEventListener('click', () => setProviderTab('gemini'));
+  tabProviderOpenai.addEventListener('click', () => setProviderTab('openai'));
+
+  presetChips.forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const preset = OPENAI_PRESETS[chip.dataset.preset];
+      if (!preset) return;
+      document.getElementById('set-openai-base').value = preset.base;
+      document.getElementById('set-openai-model').value = preset.model;
+    });
+  });
+
   function openSettingsModal() {
     hideContextMenu();
+    setProviderTab(settings.apiProvider || 'gemini');
     document.getElementById('set-apikey').value = settings.apiKey || '';
+    document.getElementById('set-gemini-base').value = settings.geminiBaseUrl || '';
     document.getElementById('set-text-model').value = settings.textModel || 'gemini-3.8-flash';
     document.getElementById('set-live-model').value = settings.liveModel || 'gemini-live-1';
+    document.getElementById('set-openai-key').value = settings.openaiApiKey || '';
+    document.getElementById('set-openai-base').value = settings.openaiBaseUrl || 'https://openrouter.ai/api/v1';
+    document.getElementById('set-openai-model').value = settings.openaiModel || 'google/gemini-2.5-flash';
+    document.getElementById('set-proxy').value = settings.proxyUrl || '';
     document.getElementById('set-persona').value = settings.persona || 'kogepan';
     document.getElementById('set-voice').value = settings.voiceName || 'Puck';
     document.getElementById('set-scale').value = String(settings.petScale || 1);
@@ -481,9 +541,15 @@
   btnCloseSettings.addEventListener('click', closeSettingsModal);
   btnSaveSettings.addEventListener('click', async () => {
     const updated = await bridge.saveSettings({
+      apiProvider: editingProvider,
       apiKey: document.getElementById('set-apikey').value.trim(),
+      geminiBaseUrl: document.getElementById('set-gemini-base').value.trim(),
       textModel: document.getElementById('set-text-model').value,
       liveModel: document.getElementById('set-live-model').value,
+      openaiApiKey: document.getElementById('set-openai-key').value.trim(),
+      openaiBaseUrl: document.getElementById('set-openai-base').value.trim(),
+      openaiModel: document.getElementById('set-openai-model').value.trim(),
+      proxyUrl: document.getElementById('set-proxy').value.trim(),
       persona: document.getElementById('set-persona').value,
       voiceName: document.getElementById('set-voice').value,
       petScale: Number(document.getElementById('set-scale').value) || 1.0,
@@ -502,6 +568,15 @@
       bridge.openExternal('https://aistudio.google.com/apikey');
     }
   });
+
+  if (linkOpenrouter) {
+    linkOpenrouter.addEventListener('click', (e) => {
+      if (isElectron) {
+        e.preventDefault();
+        bridge.openExternal('https://openrouter.ai/keys');
+      }
+    });
+  }
 
   // Close menus on Esc or outside click
   window.addEventListener('keydown', (e) => {

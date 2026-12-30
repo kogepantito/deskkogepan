@@ -147,10 +147,23 @@ class GeminiLiveClient {
     this.playCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
     this.nextPlayTime = this.playCtx.currentTime;
 
-    // 3. Open BidiGenerateContent WebSocket
+    // 3. Open BidiGenerateContent WebSocket (supports custom relay like Cloudflare Worker!)
     const model = (settings.liveModel || 'gemini-live-1').trim();
     const voiceName = settings.voiceName || 'Puck';
-    const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(
+    const rawBase = (settings.geminiBaseUrl || '').trim().replace(/\/+$/, '');
+    let wsBase = 'wss://generativelanguage.googleapis.com';
+    if (rawBase) {
+      if (/^wss?:\/\//i.test(rawBase)) {
+        wsBase = rawBase;
+      } else if (/^https:\/\//i.test(rawBase)) {
+        wsBase = rawBase.replace(/^https:\/\//i, 'wss://');
+      } else if (/^http:\/\//i.test(rawBase)) {
+        wsBase = rawBase.replace(/^http:\/\//i, 'ws://');
+      } else {
+        wsBase = `wss://${rawBase}`;
+      }
+    }
+    const wsUrl = `${wsBase}/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(
       apiKey
     )}`;
 

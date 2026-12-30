@@ -1,7 +1,9 @@
 /**
- * Compact Gemini Text Client for DeskKogepan
- * Uses Gemini REST API (default: gemini-3.8-flash) with concise 2-line output framing
- * and a friendly offline demo fallback when API Key is not yet configured.
+ * Compact AI Text Client for DeskKogepan
+ * Supports:
+ *  1. Gemini Native REST API + Custom Relay Base URL (e.g. free Cloudflare Worker for HK)
+ *  2. OpenAI-Compatible API (HK direct no-VPN: OpenRouter / DeepSeek / Groq / local Ollama)
+ *  3. Friendly offline demo fallback when no API key is set yet
  */
 
 function buildSystemInstruction(persona = 'kogepan', forLive = false) {
@@ -15,15 +17,22 @@ function buildSystemInstruction(persona = 'kogepan', forLive = false) {
     : '你是住在用戶 Windows 桌面上的「焦麵包（Kogepan）」電子寵物，因為烤焦了帶一點點可愛厭世小個性（偶爾加一句極短的焦麵包口頭禪，但一定要精準解決問題）。回答必須非常簡短精煉，控制在 1 至 2 句（約 35-65 字）內，適合在迷你兩行視窗閱讀，不要使用 Markdown 符號。';
 }
 
+function normalizeHttpBase(url, fallback) {
+  const cleaned = (url || '').trim().replace(/\/+$/, '');
+  if (!cleaned) return fallback;
+  if (!/^https?:\/\//i.test(cleaned)) return `https://${cleaned}`;
+  return cleaned;
+}
+
 const DEMO_REPLIES = [
-  '反正我都燒焦咗…不過你未填 Gemini API Key 呀，按右邊 ⚙ 貼上免費 Key 我就真係幫你上網查！',
-  '好似未連上 Gemini 喎…按 ⚙ 填返 Google AI Studio 免費 API Key，仲可以開 Live 語音同我傾計！',
-  '我而家喺離線試玩模式咋～按 ⚙ 設定 Gemini API Key 之後，任何問題我都兩行內幫你答掂！',
+  '反正我都燒焦咗…不過你未設定 API 呀！按右邊 ⚙ 可以揀香港免 VPN 嘅 OpenRouter／DeepSeek，或者填 Cloudflare 中轉！',
+  '喺香港用唔到官方 Gemini 直連唔怕㗎～按 ⚙ 填 Cloudflare Worker 中轉網址、轉用 OpenRouter，或者填本機代理就得！',
+  '我而家喺離線試玩模式咋～按 ⚙ 設好 AI 通道之後，任何問題我都兩行內幫你答掂！',
 ];
 
 class GeminiTextClient {
   constructor() {
-    this.history = [];
+    this.history = []; // [{ role: 'user'|'assistant', content: string }]
     this.demoIdx = 0;
   }
 
@@ -35,20 +44,31 @@ class GeminiTextClient {
     const trimmed = (question || '').trim();
     if (!trimmed) return '';
 
+    const provider = settings.apiProvider || 'gemini';
+    if (provider === 'openai') {
+      return this.askOpenAICompatible(trimmed, settings);
+    }
+    return this.askGemini(trimmed, settings);
+  }
+
+  async askGemini(trimmed, settings) {
     const apiKey = (settings.apiKey || '').trim();
     if (!apiKey) {
-      // Friendly local demo response so user can try the 2-line UI immediately
-      await new Promise((r) => setTimeout(r, 420));
+      await new Promise((r) => setTimeout(r, 380));
       const reply = DEMO_REPLIES[this.demoIdx % DEMO_REPLIES.length];
       this.demoIdx += 1;
       return reply;
     }
 
+    const baseUrl = normalizeHttpBase(settings.geminiBaseUrl, 'https://generativelanguage.googleapis.com');
     const model = (settings.textModel || 'gemini-3.8-flash').trim();
     const systemText = buildSystemInstruction(settings.persona, false);
 
     const contents = [
-      ...this.history.slice(-6),
+      ...this.history.slice(-6).map((m) => ({
+        role: m.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text: m.content }],
+      })),
       { role: 'user', parts: [{ text: trimmed }] },
     ];
 
@@ -65,7 +85,7 @@ class GeminiTextClient {
       body.tools = [{ google_search: {} }];
     }
 
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    const endpoint = `${baseUrl}/v1beta/models/${encodeURIComponent(
       model
     )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
@@ -75,7 +95,6 @@ class GeminiTextClient {
       body: JSON.stringify(body),
     });
 
-    // If search tool isn't supported on a selected model/tier, retry seamlessly without tools
     if (!res.ok && body.tools) {
       const retryBody = { ...body };
       delete retryBody.tools;
@@ -89,6 +108,9 @@ class GeminiTextClient {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const msg = data?.error?.message || `HTTP ${res.status}`;
+      if (/location is not supported/i.test(msg)) {
+        throw new Error('香港地區被官方阻擋：請按 ⚙ 填免費 Cloudflare 中轉網址、轉用 OpenRouter 或填本機代理');
+      }
       throw new Error(msg);
     }
 
@@ -103,13 +125,80 @@ class GeminiTextClient {
       throw new Error('Gemini 沒有回傳文字內容');
     }
 
-    this.history.push({ role: 'user', parts: [{ text: trimmed }] });
-    this.history.push({ role: 'model', parts: [{ text: answer }] });
+    this.pushTurn(trimmed, answer);
+    return answer;
+  }
+
+  async askOpenAICompatible(trimmed, settings) {
+    const baseUrl = normalizeHttpBase(settings.openaiBaseUrl, 'https://openrouter.ai/api/v1');
+    const apiKey = (settings.openaiApiKey || '').trim();
+    const isLocalOllama = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?/i.test(baseUrl);
+
+    if (!apiKey && !isLocalOllama) {
+      await new Promise((r) => setTimeout(r, 380));
+      return '請按右邊 ⚙ 填入 OpenRouter / DeepSeek / Groq 嘅 API Key（或改用本機 Ollama 網址）就可以香港免 VPN 直連！';
+    }
+
+    const model = (settings.openaiModel || 'google/gemini-2.5-flash').trim();
+    const systemText = buildSystemInstruction(settings.persona, false);
+
+    const messages = [
+      { role: 'system', content: systemText },
+      ...this.history.slice(-6).map((m) => ({ role: m.role, content: m.content })),
+      { role: 'user', content: trimmed },
+    ];
+
+    const headers = { 'Content-Type': 'application/json' };
+    if (apiKey) {
+      headers.Authorization = `Bearer ${apiKey}`;
+    }
+    if (/openrouter\.ai/i.test(baseUrl)) {
+      headers['HTTP-Referer'] = 'https://github.com/kogepantito/deskkogepan';
+      headers['X-Title'] = 'DeskKogepan';
+    }
+
+    const endpoint = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model,
+        messages,
+        temperature: 0.7,
+        max_tokens: 220,
+      }),
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = data?.error?.message || data?.message || `HTTP ${res.status}`;
+      throw new Error(msg);
+    }
+
+    const rawContent = data?.choices?.[0]?.message?.content;
+    const answer = (typeof rawContent === 'string'
+      ? rawContent
+      : Array.isArray(rawContent)
+        ? rawContent.map((c) => c.text || '').join('')
+        : ''
+    )
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (!answer) {
+      throw new Error('模型沒有回傳文字內容');
+    }
+
+    this.pushTurn(trimmed, answer);
+    return answer;
+  }
+
+  pushTurn(q, a) {
+    this.history.push({ role: 'user', content: q });
+    this.history.push({ role: 'assistant', content: a });
     if (this.history.length > 8) {
       this.history = this.history.slice(-8);
     }
-
-    return answer;
   }
 }
 
