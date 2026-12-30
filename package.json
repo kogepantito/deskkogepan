@@ -1,0 +1,57 @@
+{
+  "name": "deskkogepan",
+  "version": "1.0.0",
+  "description": "焦麵包 Windows 桌面電子寵物 — 10 個小動作自由移動，內置迷你兩行 Gemini 查詢與 Gemini Live 即時語音",
+  "main": "src/main/main.js",
+  "author": "kogepantito",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "preview:web": "node scripts/preview-server.js",
+    "build:win": "electron-builder --win",
+    "build:win:portable": "electron-builder --win portable",
+    "build:win:nsis": "electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.kogepantito.deskkogepan",
+    "productName": "DeskKogepan",
+    "copyright": "Copyright © 2026 kogepantito",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "icon": "assets/icons/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "artifactName": "DeskKogepan-${version}-${target}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "DeskKogepan 焦麵包桌面寵物"
+    },
+    "portable": {
+      "artifactName": "DeskKogepan-${version}-Portable.${ext}"
+    }
+  }
+}
