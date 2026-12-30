@@ -9,9 +9,9 @@
     "start": "electron .",
     "dev": "electron . --dev",
     "preview:web": "node scripts/preview-server.js",
-    "build:win": "electron-builder --win",
-    "build:win:portable": "electron-builder --win portable",
-    "build:win:nsis": "electron-builder --win nsis"
+    "build:win": "electron-builder --win --publish never",
+    "build:win:portable": "electron-builder --win portable --publish never",
+    "build:win:nsis": "electron-builder --win nsis --publish never"
   },
   "devDependencies": {
     "electron": "^35.0.0",
@@ -40,18 +40,18 @@
           "target": "portable",
           "arch": ["x64"]
         }
-      ],
-      "artifactName": "DeskKogepan-${version}-${target}-${arch}.${ext}"
+      ]
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "DeskKogepan 焦麵包桌面寵物"
+      "shortcutName": "DeskKogepan 焦麵包桌面寵物",
+      "artifactName": "DeskKogepan-${version}-Setup-${arch}.${ext}"
     },
     "portable": {
-      "artifactName": "DeskKogepan-${version}-Portable.${ext}"
+      "artifactName": "DeskKogepan-${version}-Portable-${arch}.${ext}"
     }
   }
 }
