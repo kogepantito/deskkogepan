@@ -1,9 +1,9 @@
 /**
  * DeskKogepan Free Gemini Relay Worker (REST + Gemini Live WebSocket)
  *
- * Uses explicit US region placement (see wrangler.jsonc: "placement": { "region": "gcp:us-west1" })
- * AND strips all client IP / country headers (cf-*, x-forwarded-*, x-real-ip) so requests from
- * Hong Kong cleanly originate from a Google-supported US datacenter.
+ * Uses explicit US region placement (see wrangler.jsonc: "placement": { "region": "gcp:us-west1" }),
+ * strips client IP / country headers (cf-*, x-forwarded-*, x-real-ip), and buffers REST request
+ * bodies into ArrayBuffer so remote placement hops never stall with HTTP 524.
  */
 
 const UPSTREAM_HOST = 'generativelanguage.googleapis.com';
@@ -42,7 +42,6 @@ function buildCleanHeaders(incomingHeaders, allowlist) {
       clean.set(name, val);
     }
   }
-  clean.set('Host', UPSTREAM_HOST);
   return clean;
 }
 
@@ -54,14 +53,14 @@ export default {
 
     const incomingUrl = new URL(request.url);
 
-    // Health check endpoint (check response header "cf-placement: remote-..." in DevTools to verify US placement)
+    // Health check endpoint
     if (incomingUrl.pathname === '/' || incomingUrl.pathname === '/health') {
       return new Response(
         JSON.stringify({
           ok: true,
+          version: '1.1.2',
           service: 'DeskKogepan Gemini Relay (US Placement)',
           ingressColo: request.cf?.colo || 'unknown',
-          tip: 'Check the cf-placement response header: remote-XXX means US/remote placement is active.',
           supports: ['REST generateContent', 'WebSocket BidiGenerateContent (Gemini Live)'],
         }),
         {
@@ -83,23 +82,49 @@ export default {
       });
     }
 
-    // Proxy Gemini REST API with stripped client IP/geo headers
+    // Buffer small JSON body so Content-Length is exact across HK -> US placement hop
     const restHeaders = buildCleanHeaders(request.headers, ALLOWED_REST_HEADERS);
-    const upstreamRes = await fetch(targetUrl.toString(), {
-      method: request.method,
-      headers: restHeaders,
-      body: request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body,
-    });
-
-    const responseHeaders = new Headers(upstreamRes.headers);
-    for (const [k, v] of Object.entries(CORS_HEADERS)) {
-      responseHeaders.set(k, v);
+    let bodyBuf;
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      bodyBuf = await request.arrayBuffer();
+      if (!restHeaders.has('content-type')) {
+        restHeaders.set('content-type', 'application/json');
+      }
     }
 
-    return new Response(upstreamRes.body, {
-      status: upstreamRes.status,
-      statusText: upstreamRes.statusText,
-      headers: responseHeaders,
-    });
+    try {
+      const upstreamRes = await fetch(targetUrl.toString(), {
+        method: request.method,
+        headers: restHeaders,
+        body: bodyBuf,
+        signal: AbortSignal.timeout(25000),
+      });
+
+      const responseHeaders = new Headers();
+      const ct = upstreamRes.headers.get('content-type');
+      if (ct) responseHeaders.set('content-type', ct);
+      for (const [k, v] of Object.entries(CORS_HEADERS)) {
+        responseHeaders.set(k, v);
+      }
+
+      const resBody = await upstreamRes.arrayBuffer();
+      return new Response(resBody, {
+        status: upstreamRes.status,
+        statusText: upstreamRes.statusText,
+        headers: responseHeaders,
+      });
+    } catch (err) {
+      return new Response(
+        JSON.stringify({
+          error: {
+            message: `Relay upstream error: ${err?.message || String(err)}`,
+          },
+        }),
+        {
+          status: 502,
+          headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORS_HEADERS },
+        }
+      );
+    }
   },
 };
