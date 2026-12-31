@@ -1,21 +1,50 @@
 /**
  * DeskKogepan Free Gemini Relay Worker (REST + Gemini Live WebSocket)
  *
- * For Hong Kong users: deploy this Worker on Cloudflare Workers with
- * Smart Placement enabled (see wrangler.jsonc) so upstream calls to
- * generativelanguage.googleapis.com run from a supported region.
- *
- * Then paste your https://<worker-name>.<subdomain>.workers.dev URL into
- * DeskKogepan -> ⚙ 設定 -> 「自訂中轉網址 Base URL」.
+ * Uses explicit US region placement (see wrangler.jsonc: "placement": { "region": "gcp:us-west1" })
+ * AND strips all client IP / country headers (cf-*, x-forwarded-*, x-real-ip) so requests from
+ * Hong Kong cleanly originate from a Google-supported US datacenter.
  */
 
-const UPSTREAM_ORIGIN = 'https://generativelanguage.googleapis.com';
+const UPSTREAM_HOST = 'generativelanguage.googleapis.com';
+const UPSTREAM_ORIGIN = `https://${UPSTREAM_HOST}`;
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-goog-api-key',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-goog-api-key, x-goog-api-client',
 };
+
+const ALLOWED_REST_HEADERS = [
+  'content-type',
+  'accept',
+  'authorization',
+  'x-goog-api-key',
+  'x-goog-api-client',
+];
+
+const ALLOWED_WS_HEADERS = [
+  'upgrade',
+  'connection',
+  'sec-websocket-key',
+  'sec-websocket-version',
+  'sec-websocket-protocol',
+  'sec-websocket-extensions',
+  'x-goog-api-key',
+  'authorization',
+];
+
+function buildCleanHeaders(incomingHeaders, allowlist) {
+  const clean = new Headers();
+  for (const name of allowlist) {
+    const val = incomingHeaders.get(name);
+    if (val) {
+      clean.set(name, val);
+    }
+  }
+  clean.set('Host', UPSTREAM_HOST);
+  return clean;
+}
 
 export default {
   async fetch(request) {
@@ -25,12 +54,14 @@ export default {
 
     const incomingUrl = new URL(request.url);
 
-    // Health check endpoint
+    // Health check endpoint (check response header "cf-placement: remote-..." in DevTools to verify US placement)
     if (incomingUrl.pathname === '/' || incomingUrl.pathname === '/health') {
       return new Response(
         JSON.stringify({
           ok: true,
-          service: 'DeskKogepan Gemini Relay',
+          service: 'DeskKogepan Gemini Relay (US Placement)',
+          ingressColo: request.cf?.colo || 'unknown',
+          tip: 'Check the cf-placement response header: remote-XXX means US/remote placement is active.',
           supports: ['REST generateContent', 'WebSocket BidiGenerateContent (Gemini Live)'],
         }),
         {
@@ -42,27 +73,21 @@ export default {
 
     const targetUrl = new URL(incomingUrl.pathname + incomingUrl.search, UPSTREAM_ORIGIN);
 
-    // Pass through WebSocket upgrades directly for Gemini Live (BidiGenerateContent)
+    // Pass through WebSocket upgrades cleanly for Gemini Live (BidiGenerateContent)
     const upgradeHeader = request.headers.get('Upgrade');
     if (upgradeHeader && upgradeHeader.toLowerCase() === 'websocket') {
-      const wsHeaders = new Headers(request.headers);
-      wsHeaders.set('Host', 'generativelanguage.googleapis.com');
-      wsHeaders.delete('Origin');
+      const wsHeaders = buildCleanHeaders(request.headers, ALLOWED_WS_HEADERS);
       return fetch(targetUrl.toString(), {
-        method: request.method,
+        method: 'GET',
         headers: wsHeaders,
       });
     }
 
-    // Proxy standard Gemini REST API calls
-    const headers = new Headers(request.headers);
-    headers.set('Host', 'generativelanguage.googleapis.com');
-    headers.delete('Origin');
-    headers.delete('Referer');
-
+    // Proxy Gemini REST API with stripped client IP/geo headers
+    const restHeaders = buildCleanHeaders(request.headers, ALLOWED_REST_HEADERS);
     const upstreamRes = await fetch(targetUrl.toString(), {
       method: request.method,
-      headers,
+      headers: restHeaders,
       body: request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body,
     });
 

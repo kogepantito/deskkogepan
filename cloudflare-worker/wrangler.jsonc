@@ -4,7 +4,7 @@
   "main": "worker.js",
   "compatibility_date": "2026-12-30",
   "placement": {
-    "mode": "smart"
+    "region": "gcp:us-west1"
   },
   "observability": {
     "enabled": true,
