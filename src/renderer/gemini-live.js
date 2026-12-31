@@ -121,45 +121,74 @@ class GeminiLiveClient {
     this.muted = Boolean(muted);
   }
 
-  async acquireMicrophone() {
+  async acquireMicrophone(preferredDeviceId = '') {
     this.micAvailable = false;
     this.micWarning = '';
+    this.activeMicLabel = '';
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       this.micWarning = '系統未提供麥克風介面';
       return null;
     }
 
-    // Attempt 1: AEC/NS/AGC without rigid channelCount (more compatible with Windows drivers)
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-        video: false,
-      });
+    const tryGet = async (constraints) => {
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      const track = stream.getAudioTracks()[0];
+      this.activeMicLabel = track?.label || '';
       this.micAvailable = true;
       return stream;
-    } catch (firstErr) {
-      console.warn('[DeskKogepan] Mic attempt 1 failed, retrying simple audio:', firstErr.message);
+    };
+
+    let lastErrMsg = '';
+    const pref = (preferredDeviceId || '').trim();
+
+    // 1. If user explicitly picked a mic in Settings, try it first
+    if (pref) {
+      for (const constraints of [
+        { audio: { deviceId: { exact: pref }, echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false },
+        { audio: { deviceId: { exact: pref } }, video: false },
+      ]) {
+        try {
+          return await tryGet(constraints);
+        } catch (err) {
+          lastErrMsg = err.message || String(err);
+        }
+      }
     }
 
-    // Attempt 2: Plain { audio: true } fallback for picky USB/Realtek/Bluetooth Windows drivers
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-        video: false,
-      });
-      this.micAvailable = true;
-      return stream;
-    } catch (secondErr) {
-      console.warn('[DeskKogepan] Mic unavailable, continuing in text-to-voice Live mode:', secondErr.message);
-      this.micAvailable = false;
-      this.micWarning = secondErr.message || '未能開啟麥克風';
-      return null;
+    // 2. Try default device (AEC first, then plain)
+    for (const constraints of [
+      { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false },
+      { audio: true, video: false },
+    ]) {
+      try {
+        return await tryGet(constraints);
+      } catch (err) {
+        lastErrMsg = err.message || String(err);
+      }
     }
+
+    // 3. Scan every enumerated audioinput device in case Windows default device is invalid/unplugged
+    try {
+      if (navigator.mediaDevices.enumerateDevices) {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const inputs = devices.filter(
+          (d) => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications' && d.deviceId !== pref
+        );
+        for (const dev of inputs) {
+          try {
+            return await tryGet({ audio: { deviceId: { exact: dev.deviceId } }, video: false });
+          } catch (err) {
+            lastErrMsg = err.message || String(err);
+          }
+        }
+      }
+    } catch (_) {}
+
+    console.warn('[DeskKogepan] All mic attempts failed, entering text-to-voice Live mode:', lastErrMsg);
+    this.micAvailable = false;
+    this.micWarning = lastErrMsg || '未能開啟麥克風';
+    return null;
   }
 
   async connect(settings) {
@@ -174,8 +203,8 @@ class GeminiLiveClient {
     this.currentUserText = '';
     this.currentModelText = '';
 
-    // 1. Try acquiring microphone with automatic fallback; never fail Live if mic is missing/busy
-    this.mediaStream = await this.acquireMicrophone();
+    // 1. Try acquiring microphone with device selection + full scan fallback
+    this.mediaStream = await this.acquireMicrophone(settings.micDeviceId || '');
 
     // 2. Prepare 24kHz audio playback context
     this.playCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });

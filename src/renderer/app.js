@@ -19,6 +19,7 @@
     proxyUrl: '',
     persona: 'kogepan',
     voiceName: 'Puck',
+    micDeviceId: '',
     useGoogleSearch: true,
     freeRoam: true,
     petScale: 1.0,
@@ -451,12 +452,46 @@
     });
   });
 
+  async function populateMicDevices(selectedId = '') {
+    const selectEl = document.getElementById('set-mic-device');
+    const badgeEl = document.getElementById('mic-count-badge');
+    if (!selectEl) return;
+
+    selectEl.innerHTML = '<option value="">系統預設（自動嘗試全部麥克風）</option>';
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+        if (badgeEl) badgeEl.textContent = '未能列舉裝置';
+        return;
+      }
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const inputs = devices.filter(
+        (d) => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications'
+      );
+      if (badgeEl) {
+        badgeEl.textContent = inputs.length ? `偵測到 ${inputs.length} 支麥克風` : '未偵測到麥克風';
+      }
+      inputs.forEach((dev, idx) => {
+        const opt = document.createElement('option');
+        opt.value = dev.deviceId;
+        opt.textContent = dev.label || `麥克風裝置 ${idx + 1}`;
+        selectEl.appendChild(opt);
+      });
+      if (selectedId && Array.from(selectEl.options).some((o) => o.value === selectedId)) {
+        selectEl.value = selectedId;
+      } else {
+        selectEl.value = '';
+      }
+    } catch (_) {
+      if (badgeEl) badgeEl.textContent = '無法讀取清單';
+    }
+  }
+
   function openSettingsModal() {
     hideContextMenu();
     setProviderTab(settings.apiProvider || 'gemini');
     document.getElementById('set-apikey').value = settings.apiKey || '';
     document.getElementById('set-gemini-base').value = settings.geminiBaseUrl || '';
-    document.getElementById('set-text-model').value = settings.textModel || 'gemini-3.8-flash';
+    document.getElementById('set-text-model').value = settings.textModel || 'gemini-3.5-flash-lite';
     document.getElementById('set-live-model').value = settings.liveModel || 'gemini-live-1';
     document.getElementById('set-openai-key').value = settings.openaiApiKey || '';
     document.getElementById('set-openai-base').value = settings.openaiBaseUrl || 'https://openrouter.ai/api/v1';
@@ -468,6 +503,7 @@
     document.getElementById('set-search').checked = Boolean(settings.useGoogleSearch);
     document.getElementById('set-roam').checked = Boolean(settings.freeRoam);
     document.getElementById('set-autostart').checked = Boolean(settings.autoStart);
+    populateMicDevices(settings.micDeviceId || '');
 
     settingsModal.classList.remove('hidden');
     updateClickThrough(false);
@@ -566,6 +602,7 @@
       proxyUrl: document.getElementById('set-proxy').value.trim(),
       persona: document.getElementById('set-persona').value,
       voiceName: document.getElementById('set-voice').value,
+      micDeviceId: document.getElementById('set-mic-device').value,
       petScale: Number(document.getElementById('set-scale').value) || 1.0,
       useGoogleSearch: document.getElementById('set-search').checked,
       freeRoam: document.getElementById('set-roam').checked,

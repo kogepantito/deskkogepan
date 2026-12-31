@@ -1,6 +1,6 @@
 {
   "name": "deskkogepan",
-  "version": "1.1.5",
+  "version": "1.1.6",
   "description": "焦麵包 Windows 桌面電子寵物 — 10 個小動作自由移動，內置迷你兩行 Gemini 查詢與 Gemini Live 即時語音（支援香港免 VPN 連線）",
   "main": "src/main/main.js",
   "author": "kogepantito",

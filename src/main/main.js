@@ -29,6 +29,7 @@ const DEFAULT_SETTINGS = {
   proxyUrl: '', // Optional e.g. http://127.0.0.1:7890 or socks5://127.0.0.1:10808
   persona: 'kogepan', // 'kogepan' | 'assistant'
   voiceName: 'Puck',
+  micDeviceId: '', // '' = auto (try default then scan all available audioinput devices)
   useGoogleSearch: true,
   freeRoam: true,
   petScale: 1.0, // 0.8 | 1.0 | 1.25
@@ -250,6 +251,18 @@ function rebuildTrayMenu() {
     {
       label: '📏 公仔大小',
       submenu: [
+        {
+          label: '超迷你 (30%)',
+          type: 'radio',
+          checked: settings.petScale === 0.3,
+          click: () => saveSettings({ petScale: 0.3 }),
+        },
+        {
+          label: '迷你 (50%)',
+          type: 'radio',
+          checked: settings.petScale === 0.5,
+          click: () => saveSettings({ petScale: 0.5 }),
+        },
         {
           label: '小巧 (80%)',
           type: 'radio',

@@ -234,10 +234,22 @@
           </label>
         </div>
 
+        <label class="field">
+          <span class="field-label">
+            🎤 麥克風輸入裝置（Gemini Live 用）
+            <span id="mic-count-badge" class="hint-badge">自動偵測</span>
+          </span>
+          <select id="set-mic-device">
+            <option value="">系統預設（自動嘗試全部麥克風）</option>
+          </select>
+        </label>
+
         <div class="field-grid">
           <label class="field">
             <span class="field-label">公仔大小</span>
             <select id="set-scale">
+              <option value="0.3">超迷你 (30%)</option>
+              <option value="0.5">迷你 (50%)</option>
               <option value="0.8">小巧 (80%)</option>
               <option value="1">標準 (100%)</option>
               <option value="1.25">放大 (125%)</option>
