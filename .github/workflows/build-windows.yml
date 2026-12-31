@@ -39,4 +39,19 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.exe
+          name: DeskKogepan ${{ github.ref_name }} (Windows)
+          body: |
+            ## 🍞 DeskKogepan ${{ github.ref_name }} — 焦麵包 Windows 桌面電子寵物
+
+            ### 下載選擇
+            - **`DeskKogepan-*-Portable-x64.exe`**：免安裝綠色版，雙擊即用！
+            - **`DeskKogepan-*-Setup-x64.exe`**：標準 Windows 安裝檔（方便建立捷徑及防毒白名單）。
+
+            ### 主要特色
+            - 10 個手繪風格焦麵包小動作、全桌面自由移動、30%～125% 五種尺寸
+            - 超精簡單行輸入列＋兩行迷你 Gemini 查詢（`Ctrl+Shift+K` 隨時叫出）
+            - 原生整合 Google Gemini Live 即時語音對話（支援雙向對話及無咪語音回覆）
+            - 內置香港免 VPN 連線方案（免費 Cloudflare 美國中轉／OpenRouter／DeepSeek／Ollama／本機代理）
+
+            👉 第一次使用請參考首頁 [README](https://github.com/kogepantito/deskkogepan#readme) 嘅「香港用戶 3 分鐘設定懶人包圖解」！
+          files: dist/DeskKogepan-*.exe
