@@ -1,10 +1,12 @@
 /**
  * Native Google Gemini Live API WebSocket Client (BidiGenerateContent)
  * - Model: gemini-live-1 (GA) or gemini-4-live
- * - Streams 16kHz 16-bit PCM microphone audio via AudioWorklet with browser echo cancellation
+ * - Supports custom relay URL (e.g. Cloudflare Worker wss://)
+ * - 3-stage Windows-friendly microphone acquisition:
+ *     1) AEC/NS audio without rigid channelCount constraint
+ *     2) Plain { audio: true } fallback for picky Windows drivers
+ *     3) Graceful Text-to-Voice Live mode when no mic is available/busy
  * - Plays 24kHz 16-bit PCM model audio seamlessly with instant barge-in interruption
- * - Surfaces live user & model transcriptions for the compact 2-line display
- * - Supports optional desktop screenshot frame injection & text turns mid-call
  */
 
 const WORKLET_CODE = `
@@ -23,14 +25,12 @@ class Pcm16DownsamplerProcessor extends AudioWorkletProcessor {
     if (!input || !input[0]) return true;
     const ch = input[0];
 
-    // Compute RMS for UI meter
     let sumSq = 0;
     for (let i = 0; i < ch.length; i++) {
       sumSq += ch[i] * ch[i];
     }
     const rms = Math.sqrt(sumSq / ch.length);
 
-    // Linear-interpolation resample to 16kHz
     while (this.readPos < ch.length) {
       const idx = Math.floor(this.readPos);
       const frac = this.readPos - idx;
@@ -81,12 +81,15 @@ class GeminiLiveClient {
       onModelTranscript: callbacks.onModelTranscript || (() => {}),
       onAudioLevel: callbacks.onAudioLevel || (() => {}),
       onModelSpeaking: callbacks.onModelSpeaking || (() => {}),
+      onStatusNotice: callbacks.onStatusNotice || (() => {}),
       onError: callbacks.onError || (() => {}),
     };
 
     this.ws = null;
     this.state = 'idle'; // idle | connecting | live
     this.muted = false;
+    this.micAvailable = false;
+    this.micWarning = '';
     this.setupDone = false;
 
     this.mediaStream = null;
@@ -108,11 +111,55 @@ class GeminiLiveClient {
 
   setState(next) {
     this.state = next;
-    this.cb.onStateChange(next);
+    this.cb.onStateChange(next, {
+      micAvailable: this.micAvailable,
+      micWarning: this.micWarning,
+    });
   }
 
   setMuted(muted) {
     this.muted = Boolean(muted);
+  }
+
+  async acquireMicrophone() {
+    this.micAvailable = false;
+    this.micWarning = '';
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      this.micWarning = '系統未提供麥克風介面';
+      return null;
+    }
+
+    // Attempt 1: AEC/NS/AGC without rigid channelCount (more compatible with Windows drivers)
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+        video: false,
+      });
+      this.micAvailable = true;
+      return stream;
+    } catch (firstErr) {
+      console.warn('[DeskKogepan] Mic attempt 1 failed, retrying simple audio:', firstErr.message);
+    }
+
+    // Attempt 2: Plain { audio: true } fallback for picky USB/Realtek/Bluetooth Windows drivers
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: false,
+      });
+      this.micAvailable = true;
+      return stream;
+    } catch (secondErr) {
+      console.warn('[DeskKogepan] Mic unavailable, continuing in text-to-voice Live mode:', secondErr.message);
+      this.micAvailable = false;
+      this.micWarning = secondErr.message || '未能開啟麥克風';
+      return null;
+    }
   }
 
   async connect(settings) {
@@ -127,24 +174,14 @@ class GeminiLiveClient {
     this.currentUserText = '';
     this.currentModelText = '';
 
-    // 1. Prepare microphone capture first so user grants permission cleanly
-    try {
-      this.mediaStream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          channelCount: 1,
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-        video: false,
-      });
-    } catch (err) {
-      this.setState('idle');
-      throw new Error(`未能開啟麥克風：${err.message}`);
-    }
+    // 1. Try acquiring microphone with automatic fallback; never fail Live if mic is missing/busy
+    this.mediaStream = await this.acquireMicrophone();
 
     // 2. Prepare 24kHz audio playback context
     this.playCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
+    if (this.playCtx.state === 'suspended') {
+      await this.playCtx.resume().catch(() => {});
+    }
     this.nextPlayTime = this.playCtx.currentTime;
 
     // 3. Open BidiGenerateContent WebSocket (supports custom relay like Cloudflare Worker!)
@@ -210,8 +247,20 @@ class GeminiLiveClient {
         if (msg.setupComplete && !this.setupDone) {
           this.setupDone = true;
           try {
-            await this.startMicStreaming();
+            if (this.mediaStream) {
+              await this.startMicStreaming();
+            }
             this.setState('live');
+
+            // In no-mic mode, send a short greeting prompt immediately so user hears Kogepan
+            // right away and the 120s inactivity timer is cleanly satisfied.
+            if (!this.micAvailable) {
+              this.cb.onStatusNotice(
+                `未偵測到可用麥克風（${this.micWarning}），已切換「打字＋語音回覆」模式！`
+              );
+              this.sendText('用一句簡短可愛嘅廣東話同我打個招呼，話我知可以直接打字俾你開聲答。');
+            }
+
             if (!settled) {
               settled = true;
               resolve();
@@ -235,28 +284,21 @@ class GeminiLiveClient {
         const sc = msg.serverContent;
         if (!sc) return;
 
-        // Handle user barge-in interruption
         if (sc.interrupted) {
           this.stopPlaybackQueue();
           this.cb.onModelSpeaking(false);
         }
 
-        // User live speech transcript
         if (sc.inputTranscription && sc.inputTranscription.text) {
           this.currentUserText += sc.inputTranscription.text;
           this.cb.onUserTranscript(this.currentUserText.trim());
         }
 
-        // Model live speech transcript
         if (sc.outputTranscription && sc.outputTranscription.text) {
-          if (this.currentUserText) {
-            // New model reply started after user spoke
-          }
           this.currentModelText += sc.outputTranscription.text;
           this.cb.onModelTranscript(this.currentModelText.trim());
         }
 
-        // Model native audio PCM chunks (24kHz 16-bit LE)
         if (sc.modelTurn && Array.isArray(sc.modelTurn.parts)) {
           for (const part of sc.modelTurn.parts) {
             if (part.inlineData && part.inlineData.data) {
@@ -272,7 +314,7 @@ class GeminiLiveClient {
       };
 
       ws.onerror = () => {
-        const err = new Error('無法連接 Gemini Live（請檢查 API Key 或網絡）');
+        const err = new Error('無法連接 Gemini Live（請檢查 API Key、中轉網址或網絡）');
         if (!settled) {
           settled = true;
           reject(err);
@@ -324,7 +366,6 @@ class GeminiLiveClient {
     };
 
     source.connect(this.workletNode);
-    // Keep graph alive silently without feedback
     const silentGain = this.captureCtx.createGain();
     silentGain.gain.value = 0;
     this.workletNode.connect(silentGain);
@@ -428,6 +469,7 @@ class GeminiLiveClient {
       this.workletUrl = null;
     }
     this.setupDone = false;
+    this.micAvailable = false;
     this.cb.onAudioLevel(0);
     this.cb.onModelSpeaking(false);
   }

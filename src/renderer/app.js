@@ -130,7 +130,7 @@
 
   // Initialize Gemini Live Client
   const liveClient = new window.GeminiLiveClient({
-    onStateChange: (state) => {
+    onStateChange: (state, meta = {}) => {
       const active = state === 'connecting' || state === 'live';
       btnLive.classList.toggle('active', active);
       hoverLiveBtn.classList.toggle('live-on', active);
@@ -141,17 +141,27 @@
         liveStatusText.textContent = 'Gemini Live 連線中…';
         openMiniChat(false);
       } else if (state === 'live') {
-        liveStatusText.textContent = 'Gemini Live 聆聽中…直接講嘢就得';
+        if (meta.micAvailable) {
+          liveStatusText.textContent = 'Gemini Live 聆聽中…直接講嘢就得';
+          btnLiveMute.classList.remove('hidden');
+        } else {
+          liveStatusText.textContent = 'Gemini Live（無咪模式：打字問，焦麵包開聲答）';
+          btnLiveMute.classList.add('hidden');
+        }
         qaATag.textContent = 'Live';
         qaATag.classList.add('live-tag');
-        openMiniChat(false);
+        openMiniChat(!meta.micAvailable);
       } else {
         qaATag.textContent = '焦';
         qaATag.classList.remove('live-tag');
-        btnLiveMute.classList.remove('muted');
+        btnLiveMute.classList.remove('hidden', 'muted');
         btnLiveMute.textContent = '🎤';
       }
       positionMiniNearPet();
+    },
+    onStatusNotice: (notice) => {
+      if (!notice) return;
+      showQa('🎙️ Gemini Live', notice, true);
     },
     onUserTranscript: (text) => {
       if (!text) return;
@@ -170,7 +180,11 @@
     },
     onModelSpeaking: (speaking) => {
       if (liveClient.state === 'live') {
-        liveStatusText.textContent = speaking ? '焦麵包講緊嘢…（隨時可以插咀）' : 'Gemini Live 聆聽中…';
+        if (liveClient.micAvailable) {
+          liveStatusText.textContent = speaking ? '焦麵包講緊嘢…（隨時可以插咀）' : 'Gemini Live 聆聽中…';
+        } else {
+          liveStatusText.textContent = speaking ? '焦麵包開聲答緊你…' : 'Gemini Live（無咪模式：打字問，焦麵包開聲答）';
+        }
       }
     },
     onError: (errMsg) => {
