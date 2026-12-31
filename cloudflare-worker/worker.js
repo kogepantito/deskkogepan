@@ -1,9 +1,8 @@
 /**
  * DeskKogepan Free Gemini Relay Worker (REST + Gemini Live WebSocket)
  *
- * Uses explicit US region placement (see wrangler.jsonc: "placement": { "region": "gcp:us-west1" }),
- * strips client IP / country headers (cf-*, x-forwarded-*, x-real-ip), and buffers REST request
- * bodies into ArrayBuffer so remote placement hops never stall with HTTP 524.
+ * Uses explicit US region placement (wrangler.jsonc), strips client IP/country headers,
+ * buffers REST request bodies, and provides /diag for instant connectivity checks.
  */
 
 const UPSTREAM_HOST = 'generativelanguage.googleapis.com';
@@ -58,7 +57,7 @@ export default {
       return new Response(
         JSON.stringify({
           ok: true,
-          version: '1.1.2',
+          version: '1.1.3',
           service: 'DeskKogepan Gemini Relay (US Placement)',
           ingressColo: request.cf?.colo || 'unknown',
           supports: ['REST generateContent', 'WebSocket BidiGenerateContent (Gemini Live)'],
@@ -68,6 +67,61 @@ export default {
           headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORS_HEADERS },
         }
       );
+    }
+
+    // Diagnostic endpoint: checks actual outbound region + Google API reachability & latency
+    if (incomingUrl.pathname === '/diag') {
+      const result = {
+        version: '1.1.3',
+        ingressColo: request.cf?.colo || 'unknown',
+        outboundTrace: null,
+        googleApi: null,
+      };
+
+      try {
+        const t0 = Date.now();
+        const traceRes = await fetch('https://cloudflare.com/cdn-cgi/trace', {
+          signal: AbortSignal.timeout(8000),
+        });
+        const txt = await traceRes.text();
+        const kv = {};
+        for (const line of txt.split('\n')) {
+          const [k, v] = line.split('=');
+          if (k && v) kv[k.trim()] = v.trim();
+        }
+        result.outboundTrace = {
+          colo: kv.colo,
+          loc: kv.loc,
+          ms: Date.now() - t0,
+        };
+      } catch (e) {
+        result.outboundTrace = { error: e?.message || String(e) };
+      }
+
+      try {
+        const t1 = Date.now();
+        const gRes = await fetch(`${UPSTREAM_ORIGIN}/v1beta/models`, {
+          method: 'GET',
+          signal: AbortSignal.timeout(10000),
+        });
+        const preview = (await gRes.text()).slice(0, 180);
+        result.googleApi = {
+          reachable: true,
+          status: gRes.status,
+          ms: Date.now() - t1,
+          preview,
+        };
+      } catch (e) {
+        result.googleApi = {
+          reachable: false,
+          error: e?.message || String(e),
+        };
+      }
+
+      return new Response(JSON.stringify(result, null, 2), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORS_HEADERS },
+      });
     }
 
     const targetUrl = new URL(incomingUrl.pathname + incomingUrl.search, UPSTREAM_ORIGIN);
@@ -97,7 +151,7 @@ export default {
         method: request.method,
         headers: restHeaders,
         body: bodyBuf,
-        signal: AbortSignal.timeout(25000),
+        signal: AbortSignal.timeout(55000),
       });
 
       const responseHeaders = new Headers();
